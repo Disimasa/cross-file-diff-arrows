@@ -63,6 +63,7 @@ jobs:
           }
           appendFileSync(process.env.GITHUB_OUTPUT, 'increased=' + increased + '\n');
           NODE
+      - run: npm ci
       - run: npm test
       - run: npx --yes "@vscode/vsce@${VSCE_VERSION}" package --no-dependencies --allow-missing-repository --out "$RUNNER_TEMP/cross-file-diff-arrows.vsix"
       - uses: actions/upload-artifact@v4

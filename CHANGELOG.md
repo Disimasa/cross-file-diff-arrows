@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Migrated the extension and navigation tests to strict TypeScript.
+
 ## 0.2.2
 
 - Added a Marketplace icon and an animated guide to cross-file navigation.

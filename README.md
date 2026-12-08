@@ -24,4 +24,15 @@ In the Extensions view, select **… → Install from VSIX…** and choose the p
 
 ## Development
 
-Run `npm test` to test navigation and the boundary hint with a mocked VS Code API. No runtime npm dependencies are required.
+Use Node.js 22 or later. Dependencies are for development only; the installed extension has no runtime npm dependencies.
+
+```sh
+npm ci
+npm test
+```
+
+The tests use the compiled extension with a mock VS Code host. For a live smoke test, run `npm run build`, then open an Extension Development Host with the **Run Extension** launch configuration. Open two changed text files in the Source Control view. Use the down arrow at the last change of the first file: the first click shows the hint, the second opens the next diff. Repeat backwards and in a GitHub Pull Requests diff when available.
+
+The source lives in `src/`: the extension ties together native diff commands, the boundary hint, and the local Git and GitHub PR adapters. The VSIX contains only the compiled JavaScript, the extension manifest, and listing assets.
+
+GitHub Actions builds a VSIX on each push to `main`. It publishes to the Marketplace only when the package version increases, or when manually requested.

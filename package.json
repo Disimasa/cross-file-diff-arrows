@@ -14,7 +14,7 @@
     "SCM Providers"
   ],
   "license": "UNLICENSED",
-  "main": "./extension.js",
+  "main": "./dist/extension.js",
   "extensionDependencies": [
     "vscode.git"
   ],
@@ -57,15 +57,15 @@
     }
   },
   "scripts": {
-    "test": "node --test"
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && tsc -p tsconfig.test.json && node --test .test-dist/navigation.test.js",
+    "vscode:prepublish": "npm run build"
   },
   "activationEvents": [
     "onStartupFinished"
   ],
   "files": [
-    "extension.js",
-    "navigation.js",
-    "pull-requests.js",
+    "dist/**/*.js",
     "README.md",
     "LICENSE.txt",
     "media/icon.png",
@@ -79,5 +79,10 @@
     "pull requests",
     "code review"
   ],
-  "icon": "media/icon.png"
+  "icon": "media/icon.png",
+  "devDependencies": {
+    "@types/node": "22.19.0",
+    "@types/vscode": "1.140.0",
+    "typescript": "5.9.3"
+  }
 }
