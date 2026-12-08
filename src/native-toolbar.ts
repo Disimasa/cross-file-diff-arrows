@@ -1,20 +1,20 @@
 import * as vscode from 'vscode';
-import { activeDiff } from './diff-editor';
+import { activeDiff, sameDiff } from './diff-editor';
+import type { Direction } from './model';
 
-export const stockCommands = {
+const stockCommands: Record<Direction, string> = {
   1: 'workbench.action.compareEditor.nextChange',
   [-1]: 'workbench.action.compareEditor.previousChange',
-} as const;
+};
 
-const contextKey = 'crossFileDiffArrows.nativeToolbarActive';
+type Navigate = (direction: Direction, origin?: vscode.Uri) => Promise<void>;
 
-type Navigate = (direction: 1 | -1, origin?: vscode.Uri) => Promise<void>;
-
-// Workbench command shadowing is deliberately opt-in. The same registration
-// serves both mouse and keyboard and stays in place for the whole diff session.
+// Use the stock button IDs only while a single-file text diff is active.
+// Registration can fail if another extension registered the same command.
 export class NativeToolbar implements vscode.Disposable {
   private bindings: vscode.Disposable[] = [];
   private blocked = false;
+  private stockDiff: vscode.TabInputTextDiff | undefined;
 
   constructor(private readonly navigate: Navigate) {}
 
@@ -23,10 +23,9 @@ export class NativeToolbar implements vscode.Disposable {
   }
 
   update(): void {
-    const requested = vscode.workspace.getConfiguration('crossFileDiffArrows')
-      .get('experimentalNativeToolbar', false);
-    if (!requested) this.blocked = false;
-    const target = requested && !this.blocked && activeDiff() !== undefined;
+    const input = activeDiff();
+    if (this.stockDiff && !sameDiff(input, this.stockDiff)) this.stockDiff = undefined;
+    const target = input !== undefined && !this.blocked && this.stockDiff === undefined;
     if (target === this.active) return;
 
     if (!target) {
@@ -38,18 +37,22 @@ export class NativeToolbar implements vscode.Disposable {
         this.bindings.push(vscode.commands.registerCommand(stockCommands[direction], (origin?: vscode.Uri) =>
           this.navigate(direction, origin)));
       }
-      void vscode.commands.executeCommand('setContext', contextKey, true);
     } catch {
       this.blocked = true;
       this.dispose();
-      void vscode.window.showWarningMessage('Cross-File Diff Arrows could not take over the native toolbar. Extension arrows are still available.');
     }
   }
 
+  // A diff outside our size/computation limits keeps stock navigation until
+  // the user leaves that diff. Don't unregister and reregister on every click.
+  useStockFor(input: vscode.TabInputTextDiff): void {
+    if (!sameDiff(activeDiff(), input)) return;
+    this.stockDiff = input;
+    this.dispose();
+  }
+
   dispose(): void {
-    if (!this.active) return;
     for (const binding of this.bindings) binding.dispose();
     this.bindings = [];
-    void vscode.commands.executeCommand('setContext', contextKey, false);
   }
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.4
+
+- Removed the illustrated demo from the Marketplace listing. The icon is unchanged.
+- Native toolbar navigation is on by default, with no second set of buttons or experimental setting.
+
 ## 0.2.3
 
 - Added deep links to a changed file and a line in a GitHub pull request diff.

@@ -2,15 +2,13 @@
 
 Step through changes across files with the up and down arrows in VS Code's diff toolbar, without switching to Multi Diff or losing the full file context.
 
-![Illustrated demo: the first click shows the next-file hint; the second opens the next diff.](https://disimasar.vscode-unpkg.net/disimasar/cross-file-diff-arrows/0.2.3/extension/media/navigation-demo.gif)
-
 ## Use it
 
 1. Open a file diff from Source Control or the official GitHub Pull Requests extension.
-2. Use **Git Diff: Next Change Across Files** or **Git Diff: Previous Change Across Files** in the top toolbar.
+2. Use the built-in **Next Change** and **Previous Change** arrows in the top toolbar, or the shortcuts bound to them.
 3. At the end or beginning of a file, the first click shows a short inline hint. Click the same arrow again while the hint is visible to open the adjacent file.
 
-By default these are extra toolbar buttons. To use the built-in arrows and the shortcuts bound to them instead, enable **Cross-File Diff Arrows: Experimental Native Toolbar** in Settings. It hides the extra pair and routes the native actions to the extension while a single-file text diff is open. Turn it off to restore stock commands. This mode uses internal workbench command behavior and can conflict with extensions that override the same commands.
+No settings or extra toolbar buttons are needed. Cross-file navigation applies to single-file text diffs it can read; other editors and diffs it cannot analyze keep VS Code's own navigation.
 
 ## Link to a PR diff from a review
 
@@ -40,7 +38,7 @@ In the Extensions view, select **… → Install from VSIX…** and choose the p
 
 ## Development
 
-Use Node.js 22 or later. The experimental mode uses the bundled, pinned Microsoft line-diff computer. It does not download dependencies at runtime.
+Use Node.js 22 or later. Navigation uses the bundled, pinned Microsoft line-diff computer. It does not download dependencies at runtime.
 
 ```sh
 npm ci
