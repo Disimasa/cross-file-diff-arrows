@@ -1,6 +1,8 @@
 name: Build and publish extension
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       publish:
@@ -11,24 +13,56 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: vscode-marketplace
-  cancel-in-progress: false
-
 env:
   VSCE_VERSION: 4.1.1
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version_increased: ${{ steps.version.outputs.increased }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
           package-manager-cache: false
+      - name: Check whether this push increases the version
+        id: version
+        if: ${{ github.event_name == 'push' && !github.event.forced }}
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          node <<'NODE'
+          const { execFileSync } = require('node:child_process');
+          const { appendFileSync } = require('node:fs');
+
+          function parseVersion(value) {
+            if (typeof value !== 'string' || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value)) {
+              throw new Error('Expected a stable version in package.json (major.minor.patch).');
+            }
+            return value.split('.').map(BigInt);
+          }
+
+          const before = process.env.BEFORE_SHA;
+          const current = require('./package.json').version;
+          let increased = false;
+          if (!/^[0-9a-f]{40}$/.test(before ?? '')) {
+            throw new Error('Invalid previous commit SHA.');
+          }
+          if (!/^0+$/.test(before)) {
+            const prior = JSON.parse(execFileSync('git', ['show', before + ':package.json'], { encoding: 'utf8' })).version;
+            const previous = parseVersion(prior);
+            const next = parseVersion(current);
+            const firstDifference = next.findIndex((part, i) => part !== previous[i]);
+            increased = firstDifference !== -1 && next[firstDifference] > previous[firstDifference];
+            console.log(prior + ' -> ' + current + (increased ? ': publish after build' : ': build only'));
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, 'increased=' + increased + '\n');
+          NODE
       - run: npm test
       - run: npx --yes "@vscode/vsce@${VSCE_VERSION}" package --no-dependencies --allow-missing-repository --out "$RUNNER_TEMP/cross-file-diff-arrows.vsix"
       - uses: actions/upload-artifact@v4
@@ -38,8 +72,14 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: ${{ inputs.publish && github.ref == 'refs/heads/main' }}
     needs: build
+    if: >-
+      ${{ github.ref == 'refs/heads/main' &&
+          ((github.event_name == 'push' && needs.build.outputs.version_increased == 'true') ||
+           (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
+    concurrency:
+      group: vscode-marketplace
+      queue: max
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -53,4 +93,4 @@ jobs:
         with:
           name: cross-file-diff-arrows
           path: dist
-      - run: npx --yes "@vscode/vsce@${VSCE_VERSION}" publish --oidc --packagePath dist/cross-file-diff-arrows.vsix
+      - run: npx --yes "@vscode/vsce@${VSCE_VERSION}" publish --oidc --skip-duplicate --packagePath dist/cross-file-diff-arrows.vsix
