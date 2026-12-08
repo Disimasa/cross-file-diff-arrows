@@ -7,6 +7,7 @@ import { EMPTY_SCHEME, activateGit, localEntries, localEntryIndex, repositoryFor
 import type { GitApi } from './git';
 import { NativeToolbar } from './native-toolbar';
 import { activeChangeBlocks, changeBlocks, changeInDirection, selectBlock } from './line-diff';
+import { copyCurrentPullRequestLink, openPullRequestLink } from './pr-links';
 import { crossedBoundary, sameUri } from './model';
 import type { DiffEntry, Direction } from './model';
 import { pullRequestContext, pullRequestEntries, pullRequestEntryIndex, pullRequestTitle } from './pull-requests';
@@ -115,6 +116,16 @@ async function navigate(hint: BoundaryHint, useOwnDiff: boolean, direction: Dire
   }
 }
 
+async function pastePullRequestLink(): Promise<void> {
+  const value = await vscode.window.showInputBox({
+    title: 'Open PR Diff Link',
+    prompt: 'Paste a Cross-File Diff Arrows link from a review finding.',
+    placeHolder: 'vscode://disimasar.cross-file-diff-arrows/open-pr-file?…',
+    ignoreFocusOut: true,
+  });
+  if (value) await openPullRequestLink(value);
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   const hint = new BoundaryHint();
   let busy = false;
@@ -145,6 +156,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.window.onDidChangeTextEditorSelection(event => hint.selectionChanged(event)),
     vscode.workspace.registerTextDocumentContentProvider(EMPTY_SCHEME, { provideTextDocumentContent: () => '' }),
+    vscode.window.registerUriHandler({ handleUri: openPullRequestLink }),
+    vscode.commands.registerCommand('singleFileDiffArrows.copyPullRequestLink', copyCurrentPullRequestLink),
+    vscode.commands.registerCommand('singleFileDiffArrows.openPullRequestLink', pastePullRequestLink),
     vscode.commands.registerCommand('singleFileDiffArrows.previous', (origin?: vscode.Uri) => run(-1, origin)),
     vscode.commands.registerCommand('singleFileDiffArrows.next', (origin?: vscode.Uri) => run(1, origin)),
   );

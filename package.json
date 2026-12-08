@@ -2,7 +2,7 @@
   "name": "cross-file-diff-arrows",
   "displayName": "Cross-File Diff Arrows",
   "publisher": "disimasar",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Toolbar arrows to step through changes across files in Git diffs and GitHub pull requests.",
   "engines": {
     "vscode": "^1.143.0"
@@ -39,6 +39,16 @@
         "title": "Git Diff: Next Change Across Files",
         "icon": "$(arrow-down)",
         "enablement": "textCompareEditorActive"
+      },
+      {
+        "command": "singleFileDiffArrows.copyPullRequestLink",
+        "title": "Copy PR Diff Link",
+        "category": "Cross-File Diff Arrows"
+      },
+      {
+        "command": "singleFileDiffArrows.openPullRequestLink",
+        "title": "Open PR Diff Link…",
+        "category": "Cross-File Diff Arrows"
       }
     ],
     "menus": {
@@ -69,11 +79,12 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && tsc -p tsconfig.test.json && node --test .test-dist/navigation.test.js",
+    "test": "npm run build && tsc -p tsconfig.test.json && node --test \".test-dist/*.test.js\"",
     "vscode:prepublish": "npm run build"
   },
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onUri"
   ],
   "files": [
     "dist/**/*.js",

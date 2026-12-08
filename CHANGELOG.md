@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.3
 
+- Added deep links to a changed file and a line in a GitHub pull request diff.
 - Added an opt-in experimental mode for the native toolbar and its shortcuts, with no second set of buttons.
 - Made the file boundary hint easier to spot near the change.
 - Open the next or previous diff directly at the target change when the boundary can be determined from the open documents.

@@ -138,6 +138,7 @@ function fixture(t: { after(fn: () => void): void }, experimental = false) {
       get activeTextEditor() { return activeEditor(); },
       visibleTextEditors: textEditors,
       createTextEditorDecorationType: disposable,
+      registerUriHandler: disposable,
       onDidChangeActiveTextEditor: (listener: ActiveEditorListener) => {
         editorListeners.push(listener);
         return disposable();

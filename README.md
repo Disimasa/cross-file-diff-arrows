@@ -2,7 +2,7 @@
 
 Step through changes across files with the up and down arrows in VS Code's diff toolbar, without switching to Multi Diff or losing the full file context.
 
-![Illustrated demo: the first click shows the next-file hint; the second opens the next diff.](https://disimasar.vscode-unpkg.net/disimasar/cross-file-diff-arrows/0.2.2/extension/media/navigation-demo.gif)
+![Illustrated demo: the first click shows the next-file hint; the second opens the next diff.](https://disimasar.vscode-unpkg.net/disimasar/cross-file-diff-arrows/0.2.3/extension/media/navigation-demo.gif)
 
 ## Use it
 
@@ -11,6 +11,22 @@ Step through changes across files with the up and down arrows in VS Code's diff 
 3. At the end or beginning of a file, the first click shows a short inline hint. Click the same arrow again while the hint is visible to open the adjacent file.
 
 By default these are extra toolbar buttons. To use the built-in arrows and the shortcuts bound to them instead, enable **Cross-File Diff Arrows: Experimental Native Toolbar** in Settings. It hides the extra pair and routes the native actions to the extension while a single-file text diff is open. Turn it off to restore stock commands. This mode uses internal workbench command behavior and can conflict with extensions that override the same commands.
+
+## Link to a PR diff from a review
+
+Open a file from the pull request in **GitHub Pull Requests**. On the modified (right-hand) side, place the cursor on the line and run **Cross-File Diff Arrows: Copy PR Diff Link** from the Command Palette.
+
+The link identifies the repository, PR number, file, and one-based line on the right-hand side. Keep the optional full `head` commit when you have it, so a link from an older review can't silently jump to the same line number in a new revision. For example:
+
+```text
+vscode://disimasar.cross-file-diff-arrows/open-pr-file?owner=acme&repo=app&pr=42&path=src%2Ffoo.ts&line=27&side=right
+```
+
+Open a file diff from the matching PR in the GitHub Pull Requests extension first. The link opens its diff, not the working-tree file, and never checks out a branch. If a chat surface doesn't make `vscode://` links clickable, copy the URL and run **Cross-File Diff Arrows: Open PR Diff Link…**.
+
+For a reusable review-agent instruction:
+
+> For each finding on a changed line, show the file and one-based line on the PR head, followed by an **Open in PR diff** link using the Cross-File Diff Arrows format above. Percent-encode the repository-relative file path, set `side=right`, and include the full `head` commit when known. Do not invent a PR number, path, or line. Keep the ordinary GitHub link as a shareable fallback.
 
 ## Compatibility and privacy
 
