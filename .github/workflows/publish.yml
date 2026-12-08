@@ -1,0 +1,56 @@
+name: Build and publish extension
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to the public VS Code Marketplace
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vscode-marketplace
+  cancel-in-progress: false
+
+env:
+  VSCE_VERSION: 4.1.1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm test
+      - run: npx --yes "@vscode/vsce@${VSCE_VERSION}" package --no-dependencies --allow-missing-repository --out "$RUNNER_TEMP/cross-file-diff-arrows.vsix"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cross-file-diff-arrows
+          path: ${{ runner.temp }}/cross-file-diff-arrows.vsix
+          if-no-files-found: error
+
+  publish:
+    if: ${{ inputs.publish && github.ref == 'refs/heads/main' }}
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-file-diff-arrows
+          path: dist
+      - run: npx --yes "@vscode/vsce@${VSCE_VERSION}" publish --oidc --packagePath dist/cross-file-diff-arrows.vsix

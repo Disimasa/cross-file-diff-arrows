@@ -1,0 +1,25 @@
+# Cross-File Diff Arrows
+
+Step through changes across files with the up and down arrows in VS Code's diff toolbar, without switching to Multi Diff or losing the full file context.
+
+## Use it
+
+1. Open a file diff from Source Control or the official GitHub Pull Requests extension.
+2. Use **Git Diff: Next Change Across Files** or **Git Diff: Previous Change Across Files** in the top toolbar.
+3. At the end or beginning of a file, the first click shows a short inline hint. Click the same arrow again while the hint is visible to open the adjacent file.
+
+These are extra toolbar buttons, not replacements for the built-in ones. Use the toolbar context menu if you want to hide the original arrows.
+
+## Compatibility and privacy
+
+Requires VS Code 1.143 or later. Supports ordinary text file diffs from the built-in Git extension and supported diff views from the official GitHub Pull Requests extension. If a PR's file list is unavailable, check out the PR using that extension, then reopen the diff. Binary files, Multi Diff, historical commit diffs, and the merge editor are not supported.
+
+Cross-File Diff Arrows does not collect telemetry, read credentials, or make its own network requests. When the local Git data is incomplete, it can use the installed GitHub Pull Requests extension, which handles its own authentication and network requests. It does not mark files as viewed or modify your changes.
+
+## Install from a VSIX
+
+In the Extensions view, select **… → Install from VSIX…** and choose the package. If you have the development build (`local-tools.single-file-diff-arrows`), uninstall it before installing this edition to avoid duplicate arrows.
+
+## Development
+
+Run `npm test` to test navigation and the boundary hint with a mocked VS Code API. No runtime npm dependencies are required.

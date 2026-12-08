@@ -1,0 +1,79 @@
+{
+  "name": "cross-file-diff-arrows",
+  "displayName": "Cross-File Diff Arrows",
+  "publisher": "disimasar",
+  "version": "0.2.0",
+  "description": "Toolbar arrows to step through changes across files in Git diffs and GitHub pull requests.",
+  "engines": {
+    "vscode": "^1.143.0"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "categories": [
+    "SCM Providers"
+  ],
+  "license": "UNLICENSED",
+  "main": "./extension.js",
+  "extensionDependencies": [
+    "vscode.git"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "singleFileDiffArrows.previous",
+        "title": "Git Diff: Previous Change Across Files",
+        "icon": "$(arrow-up)",
+        "enablement": "textCompareEditorActive"
+      },
+      {
+        "command": "singleFileDiffArrows.next",
+        "title": "Git Diff: Next Change Across Files",
+        "icon": "$(arrow-down)",
+        "enablement": "textCompareEditorActive"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "singleFileDiffArrows.previous",
+          "when": "textCompareEditorActive",
+          "group": "navigation@9"
+        },
+        {
+          "command": "singleFileDiffArrows.next",
+          "when": "textCompareEditorActive",
+          "group": "navigation@10"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "files": [
+    "extension.js",
+    "navigation.js",
+    "pull-requests.js",
+    "README.md",
+    "LICENSE.txt"
+  ],
+  "keywords": [
+    "diff",
+    "git",
+    "github",
+    "pull requests",
+    "code review"
+  ]
+}

@@ -1,0 +1,2 @@
+Local delivery. You may use, inspect, modify, and redistribute this source and its package without restriction.
+Provided as is, without warranty.
