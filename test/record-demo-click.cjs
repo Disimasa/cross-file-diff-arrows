@@ -40,7 +40,7 @@ async function until(get,label) {
 
   async function capture(name) {
     await delay(130);
-    const clip=await evalValue("({x:0,y:34,width:innerWidth,height:Math.min(innerHeight-34,365),scale:1})");
+    const clip=await evalValue("({x:0,y:34,width:innerWidth,height:innerHeight-34,scale:1})");
     const png=await call('Page.captureScreenshot',{format:'png',clip});
     fs.writeFileSync(join(root,name),Buffer.from(png.data,'base64'));
   }
@@ -55,7 +55,7 @@ async function until(get,label) {
   await flag('stage-two');
   await capture('stage-2.png');
   await clickNative();
-  await delay(150);
+  await until(()=>evalValue('document.body.innerText.includes("Next file: b.ts") && document.body.innerText.includes("Click the down arrow again")'),'native preview appears');
   await capture('stage-3.png');
   await flag('boundary-verified');
   await clickNative();

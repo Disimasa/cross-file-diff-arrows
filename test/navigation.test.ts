@@ -32,6 +32,9 @@ class Range {
   constructor(start: number | Position) {
     this.active = typeof start === 'number' ? new Position(start) : start;
   }
+  isEqual(other: Range) {
+    return this.active.line === other.active.line && this.active.character === other.active.character;
+  }
 }
 
 interface Change { uri: Uri; status: number }
@@ -40,13 +43,13 @@ interface Repository {
   state: { indexChanges: Change[]; workingTreeChanges: Change[]; untrackedChanges: Change[]; HEAD?: { commit: string } };
   diffBetween?(left: string, right: string): Promise<Change[]>;
 }
-interface Hint { range: Range; renderOptions: { before: { contentText: string } } }
+interface Hint { title: string; instruction: string }
+interface MockTab { input: TabInputTextDiff; isDirty: boolean; isPinned: boolean }
 interface Editor {
   document: ReturnType<typeof documentFor>;
   selection: Range;
   viewColumn: number;
   visibleRanges: Array<{ start: Position; end: Position }>;
-  setDecorations(decoration: unknown, hints: Hint[]): void;
   revealRange(): void;
 }
 const file = (name: string) => Uri.file('/workspace/' + name);
@@ -67,9 +70,10 @@ type ActiveEditorListener = (editor: Editor | undefined) => void;
 
 function fixture(t: { after(fn: () => void): void }, allowNativeRegistration = true) {
   const commands = new Map<string, Command>();
-  const hints: Hint[][] = [];
+  let hint: Hint | undefined;
+  const closedTabs: MockTab[] = [];
   const diffs = new Map<string, [Uri, Uri]>();
-  const group: { viewColumn: number; activeTab?: { input: TabInputTextDiff } } = { viewColumn: 1 };
+  const group: { viewColumn: number; activeTab?: MockTab; tabs: MockTab[] } = { viewColumn: 1, tabs: [] };
   const editorListeners: ActiveEditorListener[] = [];
   const repo: Repository = {
     rootUri: Uri.file('/workspace'),
@@ -112,7 +116,8 @@ function fixture(t: { after(fn: () => void): void }, allowNativeRegistration = t
   }
 
   function open(original: Uri, modified: Uri, line: number) {
-    group.activeTab = { input: new TabInputTextDiff(original, modified) };
+    group.activeTab = { input: new TabInputTextDiff(original, modified), isDirty: false, isPinned: false };
+    group.tabs.push(group.activeTab);
     const left = document(original, true);
     const right = document(modified, false);
     visibleDocs.splice(0, visibleDocs.length, left, right);
@@ -122,7 +127,6 @@ function fixture(t: { after(fn: () => void): void }, allowNativeRegistration = t
       viewColumn: 1,
       visibleRanges: [{ start: new Position(0), end: new Position(19) }],
       revealRange() {},
-      setDecorations: (_, list) => { hints.push(list); },
     };
     for (const listener of editorListeners) listener(activeEditor());
   }
@@ -130,12 +134,29 @@ function fixture(t: { after(fn: () => void): void }, allowNativeRegistration = t
   const disposable = () => ({ dispose() {} });
   const vscode = {
     Uri, Range, Selection: Range, TabInputTextDiff, TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+    ProgressLocation: { Notification: 15 },
     ThemeColor: class ThemeColor {},
     window: {
-      tabGroups: { activeTabGroup: group, onDidChangeTabs: disposable },
+      tabGroups: {
+        activeTabGroup: group, onDidChangeTabs: disposable,
+        close: async (tab: MockTab, preserveFocus: boolean) => {
+          assert.equal(preserveFocus, true);
+          assert.notEqual(tab, group.activeTab);
+          const index = group.tabs.indexOf(tab);
+          assert.ok(index >= 0);
+          group.tabs.splice(index, 1);
+          closedTabs.push(tab);
+          return true;
+        },
+      },
       get activeTextEditor() { return activeEditor(); },
       visibleTextEditors: textEditors,
-      createTextEditorDecorationType: disposable,
+      withProgress: (options: { title: string }, callback: (progress: { report(value: { message: string }): void }) => Promise<void>) => {
+        const current: Hint = { title: options.title, instruction: '' };
+        hint = current;
+        return callback({ report(value) { current.instruction = value.message; } })
+          .then(() => { if (hint === current) hint = undefined; });
+      },
       registerUriHandler: disposable,
       onDidChangeActiveTextEditor: (listener: ActiveEditorListener) => {
         editorListeners.push(listener);
@@ -216,7 +237,9 @@ function fixture(t: { after(fn: () => void): void }, allowNativeRegistration = t
   }
 
   return {
-    repo, settings, diffs, prExt, open, nativeMoves, initialSelections,
+    repo, settings, diffs, prExt, open, nativeMoves, initialSelections, closedTabs,
+    markSource(protection: 'isDirty' | 'isPinned') { assert.ok(group.activeTab); group.activeTab[protection] = true; },
+    tabCount: () => group.tabs.length,
     isNativeToolbarActive: () => commands.has('workbench.action.compareEditor.nextChange'),
     clickNative: () => vscode.commands.executeCommand('workbench.action.compareEditor.nextChange'),
     current() { assert.ok(group.activeTab); return group.activeTab.input; },
@@ -225,8 +248,8 @@ function fixture(t: { after(fn: () => void): void }, allowNativeRegistration = t
       open(api.toGitUri(uri, leftRef), rightRef === undefined ? uri : api.toGitUri(uri, rightRef), line);
     },
     at: () => [activeEditor().document.uri.fsPath, activeEditor().selection.active.line],
-    lastHint: () => hints.at(-1)?.[0]?.renderOptions.before.contentText ?? '',
-    lastHintLine: () => hints.at(-1)?.[0]?.range.active.line,
+    lastHint: () => hint?.title ?? '',
+    lastInstruction: () => hint?.instruction ?? '',
     next: () => invoke('next'),
     prev: () => invoke('previous'),
   };
@@ -239,14 +262,17 @@ test('advances within a diff and only opens the next file after a second click',
   assert.deepEqual(f.at(), ['/workspace/a.txt', 8]);
   await f.next();
   assert.deepEqual(f.at(), ['/workspace/a.txt', 8]);
-  assert.match(f.lastHint(), /next file/);
-  assert.equal(f.lastHintLine(), 9);
+  assert.match(f.lastHint(), /next file/i);
+  assert.equal(f.lastHint(), 'Next file: b.txt');
+  assert.equal(f.lastInstruction(), 'Click the down arrow again');
   assert.equal(f.nativeMoves.length, 1, 'no native wrap when showing the hint');
   await f.next();
   assert.deepEqual(f.at(), ['/workspace/b.txt', 4]);
   assert.deepEqual(f.initialSelections, [4], 'opens directly at the first hunk');
   assert.equal(f.nativeMoves.length, 1, 'no native jump after opening');
   assert.equal(f.current().modified.scheme, 'file');
+  assert.equal(f.tabCount(), 1);
+  assert.equal(f.closedTabs.length, 1);
 });
 
 test('one-hunk file switches backward to the previous file’s last change', async t => {
@@ -254,7 +280,7 @@ test('one-hunk file switches backward to the previous file’s last change', asy
   f.show('b.txt', 4);
   await f.prev();
   assert.deepEqual(f.at(), ['/workspace/b.txt', 4]);
-  assert.match(f.lastHint(), /previous file/);
+  assert.match(f.lastHint(), /previous file/i);
   await f.prev();
   assert.deepEqual(f.at(), ['/workspace/a.txt', 8]);
   assert.deepEqual(f.initialSelections, [8], 'opens directly at the previous file’s final hunk');
@@ -373,7 +399,7 @@ test('changing direction clears the stale next-file hint', async t => {
   const f = fixture(t, false);
   f.show('a.txt', 8);
   await f.next();
-  assert.match(f.lastHint(), /next file/);
+  assert.match(f.lastHint(), /next file/i);
   await f.prev();
   assert.deepEqual(f.at(), ['/workspace/a.txt', 2]);
   assert.equal(f.lastHint(), '');
@@ -384,13 +410,14 @@ test('leaving a diff clears its confirmation instead of moving on the next visit
   const f = fixture(t, false);
   f.show('a.txt', 8);
   await f.next();
-  assert.match(f.lastHint(), /next file/);
+  assert.match(f.lastHint(), /next file/i);
   f.show('b.txt', 4);
+  await Promise.resolve();
   assert.equal(f.lastHint(), '');
   f.show('a.txt', 8);
   await f.next();
   assert.deepEqual(f.at(), ['/workspace/a.txt', 8]);
-  assert.match(f.lastHint(), /next file/);
+  assert.match(f.lastHint(), /next file/i);
 });
 
 test('falls back to native navigation for corrupt PR URI metadata', async t => {
@@ -409,7 +436,7 @@ test('uses the native fallback if the original editor document is unavailable', 
   await f.next();
   assert.equal(f.nativeMoves.length, 1);
   assert.deepEqual(f.at(), ['/workspace/a.txt', 8]);
-  assert.match(f.lastHint(), /next file/);
+  assert.match(f.lastHint(), /next file/i);
   await f.next();
   assert.deepEqual(f.at(), ['/workspace/b.txt', 4]);
   assert.deepEqual(f.initialSelections, [4]);
@@ -432,7 +459,7 @@ test('native arrows navigate inside and across diffs without calling the origina
   await f.clickNative();
   assert.deepEqual(f.at(), ['/workspace/a.txt', 8]);
   await f.clickNative();
-  assert.match(f.lastHint(), /next file/);
+  assert.match(f.lastHint(), /next file/i);
   assert.deepEqual(f.at(), ['/workspace/a.txt', 8]);
   await f.clickNative();
   assert.deepEqual(f.at(), ['/workspace/b.txt', 4]);
@@ -456,9 +483,33 @@ test('native arrows also traverse pull request diffs', async t => {
   f.repo.diffBetween = async () => changed('a.txt', 'c.txt');
   f.open(prUri('a.txt', true), prUri('a.txt', false), 8);
   await f.clickNative();
-  assert.match(f.lastHint(), /next file/);
+  assert.match(f.lastHint(), /next file/i);
   await f.clickNative();
   assert.deepEqual(f.at(), ['/workspace/c.txt', 5]);
   assert.equal(f.current().modified.scheme, 'pr');
   assert.deepEqual(f.nativeMoves, []);
 });
+
+test('preview names the next usable file and skips an unreadable candidate', async t => {
+  const f = fixture(t);
+  f.settings.binary = '/workspace/b.txt';
+  f.show('a.txt', 8);
+  await f.clickNative();
+  assert.equal(f.lastHint(), 'Next file: c.txt');
+  await f.clickNative();
+  assert.deepEqual(f.at(), ['/workspace/c.txt', 5]);
+  assert.equal(f.tabCount(), 1);
+});
+
+for (const state of ['isDirty','isPinned'] as const) {
+  test('keeps the previous tab when it is ' + (state === 'isDirty' ? 'dirty' : 'pinned'), async t => {
+    const f = fixture(t);
+    f.show('a.txt', 8);
+    f.markSource(state);
+    await f.clickNative();
+    await f.clickNative();
+    assert.deepEqual(f.at(), ['/workspace/b.txt', 4]);
+    assert.equal(f.tabCount(), 2);
+    assert.deepEqual(f.closedTabs, []);
+  });
+}

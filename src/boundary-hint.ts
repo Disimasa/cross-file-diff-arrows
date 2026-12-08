@@ -1,5 +1,7 @@
+import { basename } from 'node:path';
 import * as vscode from 'vscode';
 import { sameDiff } from './diff-editor';
+import type { PreparedDiff } from './diff-editor';
 import type { Direction } from './model';
 
 interface PendingHint {
@@ -11,55 +13,49 @@ interface PendingHint {
   readonly line: number;
   readonly character: number;
   readonly timer: ReturnType<typeof setTimeout>;
+  readonly preview: PreparedDiff;
+  dismiss(): void;
 }
 
 export class BoundaryHint implements vscode.Disposable {
-  private readonly decoration = vscode.window.createTextEditorDecorationType({});
   private pending: PendingHint | undefined;
 
-  confirms(input: vscode.TabInputTextDiff, editor: vscode.TextEditor, selection: vscode.Selection, direction: Direction): boolean {
+  take(input: vscode.TabInputTextDiff, editor: vscode.TextEditor, selection: vscode.Selection, direction: Direction): PreparedDiff | undefined {
     const hint = this.pending;
-    return hint?.editor === editor && hint.direction === direction
+    const matches = hint?.editor === editor && hint.direction === direction
       && hint.column === vscode.window.tabGroups.activeTabGroup.viewColumn
       && sameDiff(input, hint.input)
       && hint.documentVersion === editor.document.version
       && hint.line === selection.active.line
       && hint.character === (selection.active.character ?? 0);
+    this.clear();
+    return matches ? hint?.preview : undefined;
   }
 
-  show(input: vscode.TabInputTextDiff, editor: vscode.TextEditor, selection: vscode.Selection, direction: Direction): void {
+  show(
+    input: vscode.TabInputTextDiff, editor: vscode.TextEditor, selection: vscode.Selection,
+    direction: Direction, preview: PreparedDiff,
+  ): void {
     this.clear();
     const { line, character = 0 } = selection.active;
-    // Prefer a blank line directly below the change if it is already visible.
-    // Otherwise keep the callout at the start of the active changed line.
-    const next = line + 1;
-    const blankBelow = next < editor.document.lineCount
-      && editor.visibleRanges.some(range => range.start.line <= next && range.end.line >= next)
-      && editor.document.lineAt(next).isEmptyOrWhitespace;
-    const marker = editor.document.lineAt(blankBelow ? next : line);
-    const start = marker.range.start;
-    const end = marker.text.length ? start.translate(0, 1) : start;
-    const label = direction === 1 ? 'Click again for next file →' : '← Click again for previous file';
+    const label = basename(preview.entry.file.fsPath).replace(/[\x00-\x1f\x7f]/g, ' ');
+    const title = direction === 1 ? 'Next file: ' + label : 'Previous file: ' + label;
+    const instruction = direction === 1 ? 'Click the down arrow again' : 'Click the up arrow again';
+    let dismiss!: () => void;
+    const visible = new Promise<void>(resolve => { dismiss = resolve; });
     this.pending = {
       input, editor, line, character, direction, documentVersion: editor.document.version,
       column: vscode.window.tabGroups.activeTabGroup.viewColumn,
-      timer: setTimeout(() => this.clear(), 4_000),
+      timer: setTimeout(() => this.clear(), 4_000), preview, dismiss,
     };
-    editor.setDecorations(this.decoration, [{
-      range: new vscode.Range(start, end),
-      renderOptions: {
-        before: {
-          contentText: '\u00a0▏ ' + label + '\u00a0',
-          margin: '0 0.75em 0 0',
-          fontWeight: '600',
-          color: new vscode.ThemeColor('editorWidget.foreground'),
-          backgroundColor: new vscode.ThemeColor('editorWidget.background'),
-          border: '1px solid',
-          borderColor: new vscode.ThemeColor('focusBorder'),
-          textDecoration: 'none',
-        },
-      },
-    }]);
+    // A native notification sits outside the code and respects the theme.
+    // Mark progress as determinate immediately so there is no moving spinner.
+    void Promise.resolve(vscode.window.withProgress({
+      location: vscode.ProgressLocation.Notification, title,
+    }, progress => {
+      progress.report({ increment: 100, message: instruction });
+      return visible;
+    })).catch(() => undefined);
   }
 
   activeEditorChanged(editor: vscode.TextEditor | undefined): void {
@@ -74,14 +70,13 @@ export class BoundaryHint implements vscode.Disposable {
 
   clear(): void {
     if (!this.pending) return;
-    const { editor, timer } = this.pending;
+    const { timer, dismiss } = this.pending;
     this.pending = undefined;
     clearTimeout(timer);
-    editor.setDecorations(this.decoration, []);
+    dismiss();
   }
 
   dispose(): void {
     this.clear();
-    this.decoration.dispose();
   }
 }

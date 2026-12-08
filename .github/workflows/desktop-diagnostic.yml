@@ -1,4 +1,4 @@
-name: Test default native arrows
+name: Test named diff hint and tab replacement
 on:
   push:
     branches: [diagnostics/record-demo]

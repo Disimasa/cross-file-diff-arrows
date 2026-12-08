@@ -19,12 +19,13 @@ exports.run=async function(){
       try { await vscode.commands.executeCommand(id); } catch {}
     }
     await vscode.commands.executeCommand('vscode.diff',api.toGitUri(uri,'~'),uri,'a.ts (Working Tree)', {
-      preview:true,selection:new vscode.Range(1,0,1,0),
+      preview:false,selection:new vscode.Range(1,0,1,0),
     });
     const line=()=>vscode.window.activeTextEditor?.selection.active.line;
     const file=()=>vscode.window.activeTextEditor?.document.uri.fsPath ?? '';
     await until(()=>line()===1,'first change');
     await delay(550);
+    const initialTabs = vscode.window.tabGroups.activeTabGroup.tabs.length;
     flag('stage-one');
     await until(()=>line()===3,'second change after first click');
     flag('stage-two');
@@ -33,9 +34,11 @@ exports.run=async function(){
     assert.equal(line(),3);
     flag('boundary-verified');
     await until(()=>file().endsWith('/b.ts') && line()===1,'next file opens on its first change');
+    await until(()=>vscode.window.tabGroups.activeTabGroup.tabs.length===initialTabs, 'previous tab closed');
+    assert.ok(!vscode.window.tabGroups.activeTabGroup.tabs.some(tab => tab.input instanceof vscode.TabInputTextDiff && tab.input.modified.fsPath===uri.fsPath));
     flag('stage-four');
     await until(()=>fs.existsSync(join(root,'stage-4.png')),'last frame');
-    fs.writeFileSync(join(root,'report.txt'),'PASS: actual VS Code '+vscode.version+'; only native toolbar arrows; first boundary click stayed in a.ts, second opened b.ts on line 2.\n');
+    fs.writeFileSync(join(root,'report.txt'),'PASS: one pair, named toast and one diff tab in VS Code '+vscode.version+'; only native toolbar arrows; first boundary click stayed in a.ts, second opened b.ts on line 2.\n');
   } catch(e) {
     fs.writeFileSync(join(root,'report.txt'),String(e.stack || e));
     throw e;
