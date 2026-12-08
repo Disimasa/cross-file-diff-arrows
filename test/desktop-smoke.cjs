@@ -20,8 +20,8 @@ exports.run = async function () {
   const api=(await vscode.extensions.getExtension('vscode.git').activate()).getAPI(1);
   const a=vscode.Uri.file(join(root,'project/a.ts'));
   await waitFor(()=>api.getRepository(a), 'Git repo');
-  const line=() => vscode.window.activeTextEditor.selection.active.line;
-  const file=() => vscode.window.activeTextEditor.document.uri.fsPath;
+  const line=() => vscode.window.activeTextEditor?.selection.active.line;
+  const file=() => vscode.window.activeTextEditor?.document.uri.fsPath ?? '';
   await vscode.commands.executeCommand('vscode.diff',api.toGitUri(a,'~'),a,'a.ts (Working Tree)', {
     preview:true,selection:new vscode.Range(3,0,3,0),
   });
@@ -76,8 +76,10 @@ exports.run = async function () {
   await vscode.workspace.getConfiguration('crossFileDiffArrows').update(
     'experimentalNativeToolbar',false,vscode.ConfigurationTarget.Global);
   await delay(250);
+  place(0);
   flag('click-restored');
   await waitFor(()=>fs.existsSync(join(root,'restored.png')), 'restored toolbar screenshot');
+  await waitFor(()=>line()===1,'native hunk after disabling the experimental mode');
   assert.match(file(),/b\.ts$/);
   note('PASS: disabled experimental mode, leaving the stock toolbar behavior');
  } catch(e) { note('FAILED: '+e.stack); throw e;}
