@@ -1,5 +1,6 @@
 import { setTimeout as pause } from 'node:timers/promises';
 import * as vscode from 'vscode';
+import { changeEdges } from './change-edges';
 import { sameUri } from './model';
 import type { DiffEntry, Direction } from './model';
 
@@ -62,7 +63,9 @@ export async function openAtEdge(
   if (!sameDiff(activeDiff(), current)) return 'interrupted';
   if (left.getText() === right.getText()) return 'skip';
 
-  const line = direction === 1 ? right.lineCount - 1 : 0;
+  const edges = changeEdges(left, right);
+  const target = edges && (direction === 1 ? edges.first : edges.last);
+  const line = target ?? (direction === 1 ? right.lineCount - 1 : 0);
   const options: vscode.TextDocumentShowOptions = {
     viewColumn: vscode.window.tabGroups.activeTabGroup.viewColumn,
     preview: true,
@@ -74,6 +77,9 @@ export async function openAtEdge(
   if (!input || !sameUri(input.modified, entry.right) || !sameUri(input.original, entry.left)) {
     return 'interrupted';
   }
+  // A known edge is the initial selection, so there's no sentinel jump.
+  if (target !== undefined) return 'opened';
+
   // Diff computation may lag behind opening the editor. Retry until the
   // native command moves off the sentinel edge (or the file has one line).
   for (let attempt = 0; attempt < 4; attempt++) {

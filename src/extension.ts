@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
 import * as vscode from 'vscode';
 import { BoundaryHint } from './boundary-hint';
+import { visibleBoundary } from './change-edges';
 import { activeDiff, modifiedEditor, openAtEdge, sameDiff, stepAndReadLine, stepWithinFile } from './diff-editor';
 import { EMPTY_SCHEME, activateGit, localEntries, localEntryIndex, repositoryFor } from './git';
 import type { GitApi } from './git';
@@ -62,10 +63,13 @@ async function navigate(hint: BoundaryHint, direction: Direction, origin?: vscod
   hint.clear();
   const adjacent = index + direction;
   if (!confirmed) {
-    const after = await stepAndReadLine(input, editor, direction);
-    if (after === undefined || !crossedBoundary(before.active.line, after, direction)) return;
-    editor.selection = before;
-    editor.revealRange(before);
+    const atEdge = visibleBoundary(input, editor, direction);
+    if (atEdge !== true) {
+      const after = await stepAndReadLine(input, editor, direction);
+      if (after === undefined || !crossedBoundary(before.active.line, after, direction)) return;
+      editor.selection = before;
+      editor.revealRange(before);
+    }
     if (entries[adjacent]) {
       hint.show(input, editor, before, direction);
       return;
@@ -79,8 +83,6 @@ async function navigate(hint: BoundaryHint, direction: Direction, origin?: vscod
   }
 
   if (sameDiff(activeDiff(), input)) {
-    editor.selection = before;
-    editor.revealRange(before);
     vscode.window.setStatusBarMessage(direction === 1 ? 'Git Diff: last change' : 'Git Diff: first change', 1800);
   }
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Made the file boundary hint easier to spot near the change.
+- Open the next or previous diff directly at the target change when the boundary can be determined from the open documents.
 - Migrated the extension and navigation tests to strict TypeScript.
 
 ## 0.2.2

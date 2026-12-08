@@ -21,11 +21,16 @@ class TabInputTextDiff {
   constructor(readonly original: Uri, readonly modified: Uri) {}
 }
 
-interface Position { line: number; character?: number }
+class Position {
+  constructor(readonly line: number, readonly character = 0) {}
+  translate(lineDelta: number, characterDelta: number) {
+    return new Position(this.line + lineDelta, this.character + characterDelta);
+  }
+}
 class Range {
   readonly active: Position;
   constructor(start: number | Position) {
-    this.active = typeof start === 'number' ? { line: start, character: 0 } : start;
+    this.active = typeof start === 'number' ? new Position(start) : start;
   }
 }
 
@@ -35,20 +40,26 @@ interface Repository {
   state: { indexChanges: Change[]; workingTreeChanges: Change[]; untrackedChanges: Change[]; HEAD?: { commit: string } };
   diffBetween?(left: string, right: string): Promise<Change[]>;
 }
-interface Hint { renderOptions: { after: { contentText: string } } }
+interface Hint { range: Range; renderOptions: { before: { contentText: string } } }
 interface Editor {
   document: ReturnType<typeof documentFor>;
   selection: Range;
   viewColumn: number;
+  visibleRanges: Array<{ start: Position; end: Position }>;
   setDecorations(decoration: unknown, hints: Hint[]): void;
   revealRange(): void;
 }
 const file = (name: string) => Uri.file('/workspace/' + name);
-const documentFor = (uri: Uri) => ({
+const documentFor = (uri: Uri, lines: string[]) => ({
   uri,
-  lineCount: 20,
-  lineAt: (line: number) => ({ range: { end: { line, character: 20 } } }),
-  getText: () => uri.toString(),
+  version: 1,
+  lineCount: lines.length,
+  lineAt: (line: number) => ({
+    text: lines[line] ?? '',
+    isEmptyOrWhitespace: !(lines[line] ?? '').trim(),
+    range: { start: new Position(line), end: new Position(line, lines[line]?.length ?? 0) },
+  }),
+  getText: () => lines.join('\n'),
 });
 
 type Command = (origin: Uri) => Promise<void>;
@@ -73,10 +84,25 @@ function fixture(t: { after(fn: () => void): void }) {
     getRepository: () => repo,
   };
   const prExt: { isActive: boolean; exports?: unknown } = { isActive: false };
-  const settings: { selectedLines: Record<string, number[]>; binary?: string } = {
+  const settings: { selectedLines: Record<string, number[]>; binary?: string; hideOriginal?: boolean } = {
     selectedLines: { '/workspace/a.txt': [2, 8], '/workspace/b.txt': [4], '/workspace/c.txt': [5, 9] },
   };
   const textEditors: Editor[] = [];
+  const visibleDocs: Array<ReturnType<typeof documentFor>> = [];
+  const nativeMoves: string[] = [];
+  const initialSelections: number[] = [];
+  function document(uri: Uri, original?: boolean) {
+    const metadata = uri.scheme !== 'file' && uri.query ? (() => {
+      try { return JSON.parse(uri.query); } catch { return undefined; }
+    })() : undefined;
+    const isOriginal = original ?? (uri.scheme === 'git' ? metadata?.ref !== ''
+      : uri.scheme === 'pr' ? metadata?.isBase === true
+      : uri.scheme === 'review' && metadata?.base === true);
+    const hunks = settings.selectedLines[uri.fsPath] ?? [];
+    const lines = Array.from({ length: 20 }, (_, line) =>
+      line === 9 ? '' : (!isOriginal && hunks.includes(line) ? 'changed' : 'line') + ' ' + line);
+    return documentFor(uri, lines);
+  }
 
   function activeEditor(): Editor {
     const editor = textEditors[0];
@@ -86,10 +112,14 @@ function fixture(t: { after(fn: () => void): void }) {
 
   function open(original: Uri, modified: Uri, line: number) {
     group.activeTab = { input: new TabInputTextDiff(original, modified) };
+    const left = document(original, true);
+    const right = document(modified, false);
+    visibleDocs.splice(0, visibleDocs.length, left, right);
     textEditors[0] = {
-      document: documentFor(modified),
+      document: right,
       selection: new Range(line),
       viewColumn: 1,
+      visibleRanges: [{ start: new Position(0), end: new Position(19) }],
       revealRange() {},
       setDecorations: (_, list) => { hints.push(list); },
     };
@@ -119,10 +149,12 @@ function fixture(t: { after(fn: () => void): void }) {
         : prExt,
     },
     workspace: {
+      get textDocuments() { return settings.hideOriginal ? visibleDocs.slice(1) : visibleDocs; },
+      getConfiguration: () => ({ get: (_key: string, value: boolean) => value }),
       registerTextDocumentContentProvider: disposable,
       openTextDocument: async (uri: Uri) => {
         if (uri.fsPath === settings.binary) throw Error('binary');
-        return documentFor(uri);
+        return document(uri);
       },
     },
     commands: {
@@ -132,8 +164,10 @@ function fixture(t: { after(fn: () => void): void }) {
           assert.ok(original && modified && options);
           open(original, modified, options.selection.active.line);
           diffs.set(modified.fsPath, [original, modified]);
+          initialSelections.push(options.selection.active.line);
           return;
         }
+        nativeMoves.push(id);
         const ed = activeEditor();
         const line = ed.selection.active.line;
         const hunks = settings.selectedLines[ed.document.uri.fsPath];
@@ -173,14 +207,15 @@ function fixture(t: { after(fn: () => void): void }) {
   }
 
   return {
-    repo, settings, diffs, prExt, open,
+    repo, settings, diffs, prExt, open, nativeMoves, initialSelections,
     current() { assert.ok(group.activeTab); return group.activeTab.input; },
     show(name: string, line: number, leftRef = '~', rightRef?: string) {
       const uri = file(name);
       open(api.toGitUri(uri, leftRef), rightRef === undefined ? uri : api.toGitUri(uri, rightRef), line);
     },
     at: () => [activeEditor().document.uri.fsPath, activeEditor().selection.active.line],
-    lastHint: () => hints.at(-1)?.[0]?.renderOptions.after.contentText ?? '',
+    lastHint: () => hints.at(-1)?.[0]?.renderOptions.before.contentText ?? '',
+    lastHintLine: () => hints.at(-1)?.[0]?.range.active.line,
     next: () => invoke('next'),
     prev: () => invoke('previous'),
   };
@@ -194,8 +229,12 @@ test('advances within a diff and only opens the next file after a second click',
   await f.next();
   assert.deepEqual(f.at(), ['/workspace/a.txt', 8]);
   assert.match(f.lastHint(), /next file/);
+  assert.equal(f.lastHintLine(), 9);
+  assert.equal(f.nativeMoves.length, 1, 'no native wrap when showing the hint');
   await f.next();
   assert.deepEqual(f.at(), ['/workspace/b.txt', 4]);
+  assert.deepEqual(f.initialSelections, [4], 'opens directly at the first hunk');
+  assert.equal(f.nativeMoves.length, 1, 'no native jump after opening');
   assert.equal(f.current().modified.scheme, 'file');
 });
 
@@ -207,6 +246,8 @@ test('one-hunk file switches backward to the previous file’s last change', asy
   assert.match(f.lastHint(), /previous file/);
   await f.prev();
   assert.deepEqual(f.at(), ['/workspace/a.txt', 8]);
+  assert.deepEqual(f.initialSelections, [8], 'opens directly at the previous file’s final hunk');
+  assert.equal(f.nativeMoves.length, 0);
 });
 
 test('does not wrap past the last file', async t => {
@@ -348,4 +389,27 @@ test('falls back to native navigation for corrupt PR URI metadata', async t => {
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(f.at(), ['/workspace/a.txt', 2]);
   assert.equal(f.diffs.size, 0);
+});
+
+test('uses the native fallback if the original editor document is unavailable', async t => {
+  const f = fixture(t);
+  f.settings.hideOriginal = true;
+  f.show('a.txt', 8);
+  await f.next();
+  assert.equal(f.nativeMoves.length, 1);
+  assert.deepEqual(f.at(), ['/workspace/a.txt', 8]);
+  assert.match(f.lastHint(), /next file/);
+  await f.next();
+  assert.deepEqual(f.at(), ['/workspace/b.txt', 4]);
+  assert.deepEqual(f.initialSelections, [4]);
+});
+
+test('opens at the start, not the end, of the previous file’s final changed block', async t => {
+  const f = fixture(t);
+  f.settings.selectedLines['/workspace/a.txt'] = [2, 6, 7, 8];
+  f.show('b.txt', 4);
+  await f.prev();
+  await f.prev();
+  assert.deepEqual(f.initialSelections, [6]);
+  assert.deepEqual(f.at(), ['/workspace/a.txt', 6]);
 });
