@@ -6,7 +6,7 @@ Step through changes across files with the up and down arrows in VS Code's diff 
 
 1. Open a file diff from Source Control or the official GitHub Pull Requests extension.
 2. Use the built-in **Next Change** and **Previous Change** arrows in the top toolbar, or the shortcuts bound to them.
-3. At the end or beginning of a file, the first click shows a short inline hint. Click the same arrow again while the hint is visible to open the adjacent file.
+3. At a file boundary, the first click briefly shows the next or previous file in a notification. Click the same arrow again to jump directly to the change in that file. The previous diff tab closes after the new one opens, unless it is pinned or has unsaved edits.
 
 No settings or extra toolbar buttons are needed. Cross-file navigation applies to single-file text diffs it can read; other editors and diffs it cannot analyze keep VS Code's own navigation.
 

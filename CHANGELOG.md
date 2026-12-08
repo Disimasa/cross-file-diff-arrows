@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Show a short, native VS Code notification with the destination file name instead of placing a hint in the code.
+- Reuse the review space when switching files, preserving pinned tabs and tabs with unsaved edits.
+
 ## 0.2.4
 
 - Removed the illustrated demo from the Marketplace listing. The icon is unchanged.

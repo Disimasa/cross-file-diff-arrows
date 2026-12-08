@@ -2,7 +2,7 @@ import { basename } from 'node:path';
 import * as vscode from 'vscode';
 import { BoundaryHint } from './boundary-hint';
 import { visibleBoundary } from './change-edges';
-import { activeDiff, modifiedEditor, openAtEdge, sameDiff, stepAndReadLine, stepWithinFile } from './diff-editor';
+import { activeDiff, modifiedEditor, openPreparedDiff, prepareDiff, sameDiff, stepAndReadLine, stepWithinFile } from './diff-editor';
 import { EMPTY_SCHEME, activateGit, localEntries, localEntryIndex, repositoryFor } from './git';
 import type { GitApi } from './git';
 import { NativeToolbar } from './native-toolbar';
@@ -87,31 +87,36 @@ async function navigate(hint: BoundaryHint, toolbar: NativeToolbar, direction: D
   }
   if (!editor) return;
   const before = editor.selection;
-  const confirmed = hint.confirms(input, editor, before, direction);
-  hint.clear();
-  const adjacent = index + direction;
-  if (!confirmed) {
-    const atEdge = useOwnDiff || visibleBoundary(input, editor, direction);
-    if (atEdge !== true) {
-      const after = await stepAndReadLine(input, editor, direction);
-      if (after === undefined || !crossedBoundary(before.active.line, after, direction)) return;
-      editor.selection = before;
-      editor.revealRange(before);
-    }
-    if (entries[adjacent]) {
-      hint.show(input, editor, before, direction);
-      return;
-    }
+  const prepared = hint.take(input, editor, before, direction);
+  if (prepared) {
+    await openPreparedDiff(prepared, input);
+    return;
   }
 
-  for (let i = adjacent; i >= 0 && i < entries.length; i += direction) {
+  const atEdge = useOwnDiff || visibleBoundary(input, editor, direction);
+  if (atEdge !== true) {
+    const after = await stepAndReadLine(input, editor, direction);
+    if (after === undefined || !crossedBoundary(before.active.line, after, direction)) return;
+    editor.selection = before;
+    editor.revealRange(before);
+  }
+
+  const group = vscode.window.tabGroups.activeTabGroup.viewColumn;
+  const exactTarget = useOwnDiff ? async (original: vscode.TextDocument, modified: vscode.TextDocument) => {
+    const blocks = await changeBlocks(original, modified);
+    return (direction === 1 ? blocks?.[0] : blocks?.at(-1))?.start;
+  } : undefined;
+  for (let i = index + direction; i >= 0 && i < entries.length; i += direction) {
     const candidate = entries[i];
     if (!candidate) break;
-    const exactTarget = useOwnDiff ? async (original: vscode.TextDocument, modified: vscode.TextDocument) => {
-      const blocks = await changeBlocks(original, modified);
-      return (direction === 1 ? blocks?.[0] : blocks?.at(-1))?.start;
-    } : undefined;
-    if (await openAtEdge(candidate.entry, candidate.title, direction, input, exactTarget) !== 'skip') return;
+    const next = await prepareDiff(candidate.entry, candidate.title, direction, input, exactTarget);
+    if (next === 'interrupted' || group !== vscode.window.tabGroups.activeTabGroup.viewColumn) return;
+    if (next === 'skip') continue;
+    // The first click may need to load the next file; don't arm a stale
+    // confirmation if the user moved the selection while it was loading.
+    if (!editor.selection.isEqual(before)) return;
+    hint.show(input, editor, before, direction, next);
+    return;
   }
 
   if (sameDiff(activeDiff(), input)) {
