@@ -41,17 +41,20 @@ async function navigationSession(api: GitApi, input: vscode.TabInputTextDiff): P
   };
 }
 
-async function navigate(hint: BoundaryHint, useOwnDiff: boolean, direction: Direction, origin?: vscode.Uri): Promise<void> {
+async function navigate(hint: BoundaryHint, toolbar: NativeToolbar, direction: Direction, origin?: vscode.Uri): Promise<void> {
+  const useOwnDiff = toolbar.active;
   const input = activeDiff();
   if (!input) return;
   if (origin?.scheme && !sameUri(origin, input.original) && !sameUri(origin, input.modified)) return;
 
   const editor = modifiedEditor(input);
-  const ownBlocks = useOwnDiff && editor ? await activeChangeBlocks(input, editor) : undefined;
+  const ownBlocks = useOwnDiff && editor ? await activeChangeBlocks(input, editor).catch(() => undefined) : undefined;
   if (!sameDiff(activeDiff(), input)) return;
   if (useOwnDiff) {
     if (!editor || !ownBlocks) {
-      vscode.window.setStatusBarMessage('Git Diff: change list unavailable in experimental mode.', 2500);
+      hint.clear();
+      toolbar.useStockFor(input);
+      await stepWithinFile(direction);
       return;
     }
     const next = changeInDirection(ownBlocks, editor.selection.active.line, direction);
@@ -133,7 +136,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (busy) return;
     busy = true;
     try {
-      await navigate(hint, toolbar.active, direction, origin);
+      await navigate(hint, toolbar, direction, origin);
     } catch (error) {
       void vscode.window.showWarningMessage('Git Diff navigation: ' + (error instanceof Error ? error.message : String(error)));
     } finally {
@@ -146,9 +149,6 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     hint,
     toolbar,
-    vscode.workspace.onDidChangeConfiguration(event => {
-      if (event.affectsConfiguration('crossFileDiffArrows.experimentalNativeToolbar')) toolbar.update();
-    }),
     vscode.window.tabGroups.onDidChangeTabs(() => toolbar.update()),
     vscode.window.onDidChangeActiveTextEditor(editor => {
       hint.activeEditorChanged(editor);

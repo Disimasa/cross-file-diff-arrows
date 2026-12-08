@@ -65,11 +65,8 @@ const documentFor = (uri: Uri, lines: string[]) => ({
 type Command = (origin: Uri) => Promise<void>;
 type ActiveEditorListener = (editor: Editor | undefined) => void;
 
-function fixture(t: { after(fn: () => void): void }, experimental = false) {
+function fixture(t: { after(fn: () => void): void }, allowNativeRegistration = true) {
   const commands = new Map<string, Command>();
-  const configurationListeners: Array<(event: { affectsConfiguration(): boolean }) => void> = [];
-  let nativeToolbarActive = false;
-  let nativeSetting = experimental;
   const hints: Hint[][] = [];
   const diffs = new Map<string, [Uri, Uri]>();
   const group: { viewColumn: number; activeTab?: { input: TabInputTextDiff } } = { viewColumn: 1 };
@@ -87,7 +84,7 @@ function fixture(t: { after(fn: () => void): void }, experimental = false) {
     getRepository: () => repo,
   };
   const prExt: { isActive: boolean; exports?: unknown } = { isActive: false };
-  const settings: { selectedLines: Record<string, number[]>; binary?: string; hideOriginal?: boolean } = {
+  const settings: { selectedLines: Record<string, number[]>; binary?: string; hideOriginal?: boolean; tooLarge?: string } = {
     selectedLines: { '/workspace/a.txt': [2, 8], '/workspace/b.txt': [4], '/workspace/c.txt': [5, 9] },
   };
   const textEditors: Editor[] = [];
@@ -104,7 +101,8 @@ function fixture(t: { after(fn: () => void): void }, experimental = false) {
     const hunks = settings.selectedLines[uri.fsPath] ?? [];
     const lines = Array.from({ length: 20 }, (_, line) =>
       line === 9 ? '' : (!isOriginal && hunks.includes(line) ? 'changed' : 'line') + ' ' + line);
-    return documentFor(uri, lines);
+    const result = documentFor(uri, lines);
+    return settings.tooLarge === uri.fsPath ? { ...result, lineCount: 20_000 } : result;
   }
 
   function activeEditor(): Editor {
@@ -154,13 +152,7 @@ function fixture(t: { after(fn: () => void): void }, experimental = false) {
     },
     workspace: {
       get textDocuments() { return settings.hideOriginal ? visibleDocs.slice(1) : visibleDocs; },
-      getConfiguration: () => ({
-        get: (key: string, value: boolean) => key === 'experimentalNativeToolbar' ? nativeSetting : value,
-      }),
-      onDidChangeConfiguration: (listener: (event: { affectsConfiguration(): boolean }) => void) => {
-        configurationListeners.push(listener);
-        return disposable();
-      },
+      getConfiguration: () => ({ get: (_key: string, value: boolean) => value }),
       registerTextDocumentContentProvider: disposable,
       openTextDocument: async (uri: Uri) => {
         if (uri.fsPath === settings.binary) throw Error('binary');
@@ -169,15 +161,12 @@ function fixture(t: { after(fn: () => void): void }, experimental = false) {
     },
     commands: {
       registerCommand: (id: string, fn: Command) => {
+        if (!allowNativeRegistration && id.startsWith('workbench.action.compareEditor.')) throw Error('command already owned');
         assert.ok(!commands.has(id), 'unexpected duplicate command');
         commands.set(id, fn);
         return { dispose() { if (commands.get(id) === fn) commands.delete(id); } };
       },
       executeCommand: async (id: string, original?: Uri | string, modified?: Uri | boolean, _title?: string, options?: { selection: Range }) => {
-        if (id === 'setContext') {
-          if (original === 'crossFileDiffArrows.nativeToolbarActive') nativeToolbarActive = modified === true;
-          return;
-        }
         const override = commands.get(id);
         if (override) { await override(activeEditor().document.uri); return; }
         if (id === 'vscode.diff') {
@@ -228,11 +217,7 @@ function fixture(t: { after(fn: () => void): void }, experimental = false) {
 
   return {
     repo, settings, diffs, prExt, open, nativeMoves, initialSelections,
-    isNativeToolbarActive: () => nativeToolbarActive,
-    toggleNative: (enabled: boolean) => {
-      nativeSetting = enabled;
-      for (const listener of configurationListeners) listener({ affectsConfiguration: () => true });
-    },
+    isNativeToolbarActive: () => commands.has('workbench.action.compareEditor.nextChange'),
     clickNative: () => vscode.commands.executeCommand('workbench.action.compareEditor.nextChange'),
     current() { assert.ok(group.activeTab); return group.activeTab.input; },
     show(name: string, line: number, leftRef = '~', rightRef?: string) {
@@ -248,7 +233,7 @@ function fixture(t: { after(fn: () => void): void }, experimental = false) {
 }
 
 test('advances within a diff and only opens the next file after a second click', async t => {
-  const f = fixture(t);
+  const f = fixture(t, false);
   f.show('a.txt', 2);
   await f.next();
   assert.deepEqual(f.at(), ['/workspace/a.txt', 8]);
@@ -265,7 +250,7 @@ test('advances within a diff and only opens the next file after a second click',
 });
 
 test('one-hunk file switches backward to the previous file’s last change', async t => {
-  const f = fixture(t);
+  const f = fixture(t, false);
   f.show('b.txt', 4);
   await f.prev();
   assert.deepEqual(f.at(), ['/workspace/b.txt', 4]);
@@ -277,14 +262,14 @@ test('one-hunk file switches backward to the previous file’s last change', asy
 });
 
 test('does not wrap past the last file', async t => {
-  const f = fixture(t);
+  const f = fixture(t, false);
   f.show('c.txt', 9);
   await f.next();
   assert.deepEqual(f.at(), ['/workspace/c.txt', 9]);
 });
 
 test('skips binary files', async t => {
-  const f = fixture(t);
+  const f = fixture(t, false);
   f.settings.binary = '/workspace/b.txt';
   f.show('a.txt', 8);
   await f.next();
@@ -293,7 +278,7 @@ test('skips binary files', async t => {
 });
 
 test('keeps native behavior in comparisons that are not local SCM or PR diffs', async t => {
-  const f = fixture(t);
+  const f = fixture(t, false);
   f.show('a.txt', 8, 'abcd123');
   await f.next();
   await new Promise(resolve => setTimeout(resolve, 10));
@@ -302,7 +287,7 @@ test('keeps native behavior in comparisons that are not local SCM or PR diffs', 
 });
 
 test('staged changes use the index rather than the working copy', async t => {
-  const f = fixture(t);
+  const f = fixture(t, false);
   f.repo.state.indexChanges = [{ uri: file('b.txt'), status: 0 }];
   f.show('a.txt', 2);
   await f.prev();
@@ -327,7 +312,7 @@ function reviewUri(fileName: string, isBase: boolean) {
 const changed = (...names: string[]) => names.map(name => ({ uri: file(name), status: 0 }));
 
 test('GitHub PR diff follows committed files, not unrelated working tree changes', async t => {
-  const f = fixture(t);
+  const f = fixture(t, false);
   f.repo.diffBetween = async (left, right) => {
     assert.equal(left, base);
     assert.equal(right, head);
@@ -342,7 +327,7 @@ test('GitHub PR diff follows committed files, not unrelated working tree changes
 });
 
 test('checked-out GitHub PR uses review URIs and preserves the working file editor', async t => {
-  const f = fixture(t);
+  const f = fixture(t, false);
   f.repo.state.HEAD = { commit: head };
   f.repo.diffBetween = async () => changed('a.txt', 'c.txt');
   f.open(reviewUri('a.txt', true), file('a.txt'), 8);
@@ -354,7 +339,7 @@ test('checked-out GitHub PR uses review URIs and preserves the working file edit
 });
 
 test('unfetched PR uses the official extension’s list and skips malformed entries', async t => {
-  const f = fixture(t);
+  const f = fixture(t, false);
   let called = false;
   f.repo.diffBetween = async () => { throw Error('missing object'); };
   f.prExt.isActive = true;
@@ -385,7 +370,7 @@ test('unfetched PR uses the official extension’s list and skips malformed entr
 });
 
 test('changing direction clears the stale next-file hint', async t => {
-  const f = fixture(t);
+  const f = fixture(t, false);
   f.show('a.txt', 8);
   await f.next();
   assert.match(f.lastHint(), /next file/);
@@ -396,7 +381,7 @@ test('changing direction clears the stale next-file hint', async t => {
 });
 
 test('leaving a diff clears its confirmation instead of moving on the next visit', async t => {
-  const f = fixture(t);
+  const f = fixture(t, false);
   f.show('a.txt', 8);
   await f.next();
   assert.match(f.lastHint(), /next file/);
@@ -409,7 +394,7 @@ test('leaving a diff clears its confirmation instead of moving on the next visit
 });
 
 test('falls back to native navigation for corrupt PR URI metadata', async t => {
-  const f = fixture(t);
+  const f = fixture(t, false);
   f.open(new Uri('pr', file('a.txt').fsPath, 'null'), new Uri('pr', file('a.txt').fsPath, '['), 8);
   await f.next();
   await new Promise(resolve => setTimeout(resolve, 10));
@@ -418,7 +403,7 @@ test('falls back to native navigation for corrupt PR URI metadata', async t => {
 });
 
 test('uses the native fallback if the original editor document is unavailable', async t => {
-  const f = fixture(t);
+  const f = fixture(t, false);
   f.settings.hideOriginal = true;
   f.show('a.txt', 8);
   await f.next();
@@ -431,7 +416,7 @@ test('uses the native fallback if the original editor document is unavailable', 
 });
 
 test('opens at the start, not the end, of the previous file’s final changed block', async t => {
-  const f = fixture(t);
+  const f = fixture(t, false);
   f.settings.selectedLines['/workspace/a.txt'] = [2, 6, 7, 8];
   f.show('b.txt', 4);
   await f.prev();
@@ -440,8 +425,8 @@ test('opens at the start, not the end, of the previous file’s final changed bl
   assert.deepEqual(f.at(), ['/workspace/a.txt', 6]);
 });
 
-test('experimental native arrows navigate inside and across diffs without calling the original action', async t => {
-  const f = fixture(t, true);
+test('native arrows navigate inside and across diffs without calling the original action', async t => {
+  const f = fixture(t);
   f.show('a.txt', 2);
   assert.equal(f.isNativeToolbarActive(), true);
   await f.clickNative();
@@ -454,20 +439,20 @@ test('experimental native arrows navigate inside and across diffs without callin
   assert.deepEqual(f.nativeMoves, []);
 });
 
-test('experimental native arrows restore the stock action when switched off', async t => {
-  const f = fixture(t, true);
+test('native arrows fall back to stock when the diff exceeds the analysis limit', async t => {
+  const f = fixture(t);
+  f.settings.tooLarge = '/workspace/a.txt';
   f.show('a.txt', 8);
   assert.equal(f.isNativeToolbarActive(), true);
-  f.toggleNative(false);
-  assert.equal(f.isNativeToolbarActive(), false);
   await f.clickNative();
+  assert.equal(f.isNativeToolbarActive(), false);
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(f.at(), ['/workspace/a.txt', 2]);
   assert.deepEqual(f.nativeMoves, ['workbench.action.compareEditor.nextChange']);
 });
 
-test('experimental native arrows also traverse pull request diffs', async t => {
-  const f = fixture(t, true);
+test('native arrows also traverse pull request diffs', async t => {
+  const f = fixture(t);
   f.repo.diffBetween = async () => changed('a.txt', 'c.txt');
   f.open(prUri('a.txt', true), prUri('a.txt', false), 8);
   await f.clickNative();
