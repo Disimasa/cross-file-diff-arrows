@@ -2,6 +2,8 @@
 
 Step through changes across files with the up and down arrows in VS Code's diff toolbar, without switching to Multi Diff or losing the full file context.
 
+![Illustrated demo: the first click shows the next-file hint; the second opens the next diff.](https://disimasar.vscode-unpkg.net/disimasar/cross-file-diff-arrows/0.2.2/extension/media/navigation-demo.gif)
+
 ## Use it
 
 1. Open a file diff from Source Control or the official GitHub Pull Requests extension.
