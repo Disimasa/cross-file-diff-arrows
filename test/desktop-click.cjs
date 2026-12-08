@@ -41,10 +41,30 @@ async function until(get,label) {
     await call('Input.dispatchMouseEvent',{type:'mousePressed',...pos,button:'left',clickCount:1});
     await call('Input.dispatchMouseEvent',{type:'mouseReleased',...pos,button:'left',clickCount:1});
   }
-  await flag('click-shadow');
+
+  async function shown(className) {
+    return evalValue('Boolean(document.querySelector(' + JSON.stringify(className) + '))');
+  }
+  async function capture(name) {
+    await delay(180);
+    const png=await call('Page.captureScreenshot',{format:'png'});
+    fs.writeFileSync(join(root,name),Buffer.from(png.data,'base64'));
+  }
+  await flag('click-first');
+  const originalCount=await evalValue("document.querySelectorAll('.codicon-diff-editor-next-change').length");
+  if (originalCount!==1) throw Error('Expected exactly one native Next Change arrow');
+  const extra=await shown('[aria-label*="Across Files"],[title*="Across Files"]');
+  if(extra) throw Error('Extra Cross-File arrows are still in the toolbar');
+  await clickNative();
+  await flag('click-last');
+  await clickNative();
+  await flag('click-boundary');
+  await clickNative();
+  await capture('hint-native.png');
+  await flag('click-confirm');
   await clickNative();
   await flag('click-restored');
-  await delay(150);
   await clickNative();
+  await capture('restored.png');
   ws.close();
 })().catch(err=>{console.error(err);process.exit(1);});

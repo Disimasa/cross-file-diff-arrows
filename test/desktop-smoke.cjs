@@ -43,15 +43,42 @@ exports.run = async function () {
   assert.equal(line(),3);
   note('PASS: forward and backward direct-to-change navigation in VS Code ' + vscode.version);
 
-  let hits=0;
-  const shadow=vscode.commands.registerCommand('workbench.action.compareEditor.nextChange', ()=>{ hits++; });
-  flag('click-shadow');
-  await waitFor(()=>hits===1, 'native toolbar click reaching shadow');
-  assert.equal(line(),3);
-  note('PASS: actual native toolbar click reached the shadow command handler');
-  shadow.dispose();
+
+  const native = 'workbench.action.compareEditor.nextChange';
+  const editor = () => vscode.window.activeTextEditor;
+  const place = n => { editor().selection = new vscode.Selection(n, 0, n, 0); };
+  place(0);
+  await vscode.commands.executeCommand(native);
+  await waitFor(()=>line()===1,'first stock hunk');
+  const first=line();
+  await vscode.commands.executeCommand(native);
+  await waitFor(()=>line()===3,'second stock hunk');
+  const last=line();
+
+  await vscode.workspace.getConfiguration('crossFileDiffArrows').update(
+     'experimentalNativeToolbar',true,vscode.ConfigurationTarget.Global);
+  await delay(250);
+  place(0);
+  flag('click-first');
+  await waitFor(()=>line()===first,'first native-mode hunk');
+  flag('click-last');
+  await waitFor(()=>line()===last,'second native-mode hunk');
+  note('PASS: native mode visits the same hunks ('+first+', '+last+') using actual toolbar clicks');
+  flag('click-boundary');
+  await waitFor(()=>fs.existsSync(join(root,'hint-native.png')), 'experimental hint screenshot');
+  assert.equal(line(),last);
+  assert.equal(file(),a.fsPath, 'first boundary click must not switch files');
+  flag('click-confirm');
+  await waitFor(()=>file().endsWith('/b.ts'),'native-mode adjacent file');
+  assert.equal(line(),1);
+  note('PASS: native mode holds at the boundary, then opens the next diff at its first change');
+
+  await vscode.workspace.getConfiguration('crossFileDiffArrows').update(
+    'experimentalNativeToolbar',false,vscode.ConfigurationTarget.Global);
+  await delay(250);
   flag('click-restored');
-  await waitFor(()=>line()===1,'native arrow restored after dispose');
-  note('PASS: after disposal the native toolbar click used the original diff action');
+  await waitFor(()=>fs.existsSync(join(root,'restored.png')), 'restored toolbar screenshot');
+  assert.match(file(),/b\.ts$/);
+  note('PASS: disabled experimental mode, leaving the stock toolbar behavior');
  } catch(e) { note('FAILED: '+e.stack); throw e;}
 };

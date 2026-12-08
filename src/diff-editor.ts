@@ -9,6 +9,10 @@ const nativeCommand: Record<Direction, string> = {
   [-1]: 'workbench.action.compareEditor.previousChange',
 };
 
+export function stepWithinFile(direction: Direction): Thenable<unknown> {
+  return vscode.commands.executeCommand(nativeCommand[direction]);
+}
+
 export function activeDiff(): vscode.TabInputTextDiff | undefined {
   const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
   return input instanceof vscode.TabInputTextDiff ? input : undefined;
@@ -27,11 +31,9 @@ export function modifiedEditor(input: vscode.TabInputTextDiff): vscode.TextEdito
   return editors.find(editor => editor.viewColumn === column) ?? (editors.length === 1 ? editors[0] : undefined);
 }
 
-export function stepWithinFile(direction: Direction): Thenable<unknown> {
-  return vscode.commands.executeCommand(nativeCommand[direction]);
-}
-
-export async function stepAndReadLine(input: vscode.TabInputTextDiff, editor: vscode.TextEditor, direction: Direction) {
+export async function stepAndReadLine(
+  input: vscode.TabInputTextDiff, editor: vscode.TextEditor, direction: Direction,
+) {
   const before = editor.selection.active.line;
   await stepWithinFile(direction);
 
@@ -48,6 +50,7 @@ type OpenResult = 'opened' | 'skip' | 'interrupted';
 
 export async function openAtEdge(
   entry: DiffEntry, title: string, direction: Direction, current: vscode.TabInputTextDiff,
+  exactTarget?: (original: vscode.TextDocument, modified: vscode.TextDocument) => Promise<number | undefined>,
 ): Promise<OpenResult> {
   let left: vscode.TextDocument;
   let right: vscode.TextDocument;
@@ -63,8 +66,10 @@ export async function openAtEdge(
   if (!sameDiff(activeDiff(), current)) return 'interrupted';
   if (left.getText() === right.getText()) return 'skip';
 
-  const edges = changeEdges(left, right);
-  const target = edges && (direction === 1 ? edges.first : edges.last);
+  const edges = exactTarget ? undefined : changeEdges(left, right);
+  const target = exactTarget ? await exactTarget(left, right) : edges && (direction === 1 ? edges.first : edges.last);
+  if (!sameDiff(activeDiff(), current)) return 'interrupted';
+  if (exactTarget && target === undefined) return 'skip';
   const line = target ?? (direction === 1 ? right.lineCount - 1 : 0);
   const options: vscode.TextDocumentShowOptions = {
     viewColumn: vscode.window.tabGroups.activeTabGroup.viewColumn,

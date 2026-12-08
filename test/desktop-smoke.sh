@@ -24,7 +24,7 @@ git -C "$project" add .
 git -C "$project" -c user.name="Desktop Test" -c user.email=desktop@example.invalid commit -qm base
 sed -i 's/"system"/"dark"/;s/count = 20/count = 50/' "$project/a.ts"
 sed -i 's/Ctrl+F/Ctrl+Shift+F/' "$project/b.ts"
-"$root/code/bin/code" --wait --no-sandbox --disable-gpu --disable-dev-shm-usage --skip-welcome --skip-release-notes --remote-debugging-port=9222 --user-data-dir="$root/data" --extensions-dir="$root/extensions" --extensionDevelopmentPath="$PWD" --extensionTestsPath="$PWD/test/desktop-smoke.cjs" "$project" >"$root/electron.log" 2>&1 &
+"$root/code/bin/code" --wait --no-sandbox --disable-gpu --disable-dev-shm-usage --skip-welcome --skip-release-notes --remote-debugging-port=9222 --user-data-dir="$root/data" --extensions-dir="$root/extensions" --extensionDevelopmentPath="$root/packaged/extension" --extensionTestsPath="$PWD/test/desktop-smoke.cjs" "$project" >"$root/electron.log" 2>&1 &
 vs=$!
 trap 'kill "$vs" 2>/dev/null || true' EXIT
 set +e

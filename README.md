@@ -10,7 +10,7 @@ Step through changes across files with the up and down arrows in VS Code's diff 
 2. Use **Git Diff: Next Change Across Files** or **Git Diff: Previous Change Across Files** in the top toolbar.
 3. At the end or beginning of a file, the first click shows a short inline hint. Click the same arrow again while the hint is visible to open the adjacent file.
 
-These are extra toolbar buttons, not replacements for the built-in ones. Use the toolbar context menu if you want to hide the original arrows.
+By default these are extra toolbar buttons. To use the built-in arrows and the shortcuts bound to them instead, enable **Cross-File Diff Arrows: Experimental Native Toolbar** in Settings. It hides the extra pair and routes the native actions to the extension while a single-file text diff is open. Turn it off to restore stock commands. This mode uses internal workbench command behavior and can conflict with extensions that override the same commands.
 
 ## Compatibility and privacy
 
@@ -24,7 +24,7 @@ In the Extensions view, select **… → Install from VSIX…** and choose the p
 
 ## Development
 
-Use Node.js 22 or later. Dependencies are for development only; the installed extension has no runtime npm dependencies.
+Use Node.js 22 or later. The experimental mode uses the bundled, pinned Microsoft line-diff computer. It does not download dependencies at runtime.
 
 ```sh
 npm ci
@@ -33,6 +33,6 @@ npm test
 
 The tests use the compiled extension with a mock VS Code host. For a live smoke test, run `npm run build`, then open an Extension Development Host with the **Run Extension** launch configuration. Open two changed text files in the Source Control view. Use the down arrow at the last change of the first file: the first click shows the hint, the second opens the next diff. Repeat backwards and in a GitHub Pull Requests diff when available.
 
-The source lives in `src/`: the extension ties together native diff commands, the boundary hint, and the local Git and GitHub PR adapters. The VSIX contains only the compiled JavaScript, the extension manifest, and listing assets.
+The source lives in `src/`: the extension ties together native diff commands, the boundary hint, and the local Git and GitHub PR adapters. The VSIX contains only the compiled JavaScript, the bundled diff engine, the extension manifest, and listing assets.
 
 GitHub Actions builds a VSIX on each push to `main`. It publishes to the Marketplace only when the package version increases, or when manually requested.

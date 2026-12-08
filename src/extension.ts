@@ -5,6 +5,8 @@ import { visibleBoundary } from './change-edges';
 import { activeDiff, modifiedEditor, openAtEdge, sameDiff, stepAndReadLine, stepWithinFile } from './diff-editor';
 import { EMPTY_SCHEME, activateGit, localEntries, localEntryIndex, repositoryFor } from './git';
 import type { GitApi } from './git';
+import { NativeToolbar } from './native-toolbar';
+import { activeChangeBlocks, changeBlocks, changeInDirection, selectBlock } from './line-diff';
 import { crossedBoundary, sameUri } from './model';
 import type { DiffEntry, Direction } from './model';
 import { pullRequestContext, pullRequestEntries, pullRequestEntryIndex, pullRequestTitle } from './pull-requests';
@@ -38,32 +40,54 @@ async function navigationSession(api: GitApi, input: vscode.TabInputTextDiff): P
   };
 }
 
-async function navigate(hint: BoundaryHint, direction: Direction, origin?: vscode.Uri): Promise<void> {
+async function navigate(hint: BoundaryHint, useOwnDiff: boolean, direction: Direction, origin?: vscode.Uri): Promise<void> {
   const input = activeDiff();
   if (!input) return;
   if (origin?.scheme && !sameUri(origin, input.original) && !sameUri(origin, input.modified)) return;
 
-  const api = await activateGit();
-  if (!api || !sameDiff(activeDiff(), input)) return;
-  const { entries, index, isPullRequest } = await navigationSession(api, input);
+  const editor = modifiedEditor(input);
+  const ownBlocks = useOwnDiff && editor ? await activeChangeBlocks(input, editor) : undefined;
   if (!sameDiff(activeDiff(), input)) return;
+  if (useOwnDiff) {
+    if (!editor || !ownBlocks) {
+      vscode.window.setStatusBarMessage('Git Diff: change list unavailable in experimental mode.', 2500);
+      return;
+    }
+    const next = changeInDirection(ownBlocks, editor.selection.active.line, direction);
+    if (next) {
+      hint.clear();
+      selectBlock(editor, next);
+      return;
+    }
+    if (!ownBlocks.length) return;
+  }
+
+  const api = await activateGit();
+  if (!sameDiff(activeDiff(), input)) return;
+  const session: NavigationSession = api ? await navigationSession(api, input)
+    : { entries: [], index: -1, isPullRequest: false };
+  if (!sameDiff(activeDiff(), input)) return;
+  const { entries, index, isPullRequest } = session;
   if (index < 0) {
     hint.clear();
     if (isPullRequest) {
       vscode.window.setStatusBarMessage('Git Diff: PR file list unavailable. Try checking out the PR and opening a modified file.', 3500);
     }
-    await stepWithinFile(direction);
+    if (useOwnDiff && editor) {
+      const wrapped = direction === 1 ? ownBlocks?.[0] : ownBlocks?.at(-1);
+      if (wrapped) selectBlock(editor, wrapped);
+    } else {
+      await stepWithinFile(direction);
+    }
     return;
   }
-
-  const editor = modifiedEditor(input);
   if (!editor) return;
   const before = editor.selection;
   const confirmed = hint.confirms(input, editor, before, direction);
   hint.clear();
   const adjacent = index + direction;
   if (!confirmed) {
-    const atEdge = visibleBoundary(input, editor, direction);
+    const atEdge = useOwnDiff || visibleBoundary(input, editor, direction);
     if (atEdge !== true) {
       const after = await stepAndReadLine(input, editor, direction);
       if (after === undefined || !crossedBoundary(before.active.line, after, direction)) return;
@@ -79,7 +103,11 @@ async function navigate(hint: BoundaryHint, direction: Direction, origin?: vscod
   for (let i = adjacent; i >= 0 && i < entries.length; i += direction) {
     const candidate = entries[i];
     if (!candidate) break;
-    if (await openAtEdge(candidate.entry, candidate.title, direction, input) !== 'skip') return;
+    const exactTarget = useOwnDiff ? async (original: vscode.TextDocument, modified: vscode.TextDocument) => {
+      const blocks = await changeBlocks(original, modified);
+      return (direction === 1 ? blocks?.[0] : blocks?.at(-1))?.start;
+    } : undefined;
+    if (await openAtEdge(candidate.entry, candidate.title, direction, input, exactTarget) !== 'skip') return;
   }
 
   if (sameDiff(activeDiff(), input)) {
@@ -90,11 +118,11 @@ async function navigate(hint: BoundaryHint, direction: Direction, origin?: vscod
 export function activate(context: vscode.ExtensionContext): void {
   const hint = new BoundaryHint();
   let busy = false;
-  const run = (direction: Direction) => async (origin?: vscode.Uri) => {
+  const run = async (direction: Direction, origin?: vscode.Uri) => {
     if (busy) return;
     busy = true;
     try {
-      await navigate(hint, direction, origin);
+      await navigate(hint, toolbar.active, direction, origin);
     } catch (error) {
       void vscode.window.showWarningMessage('Git Diff navigation: ' + (error instanceof Error ? error.message : String(error)));
     } finally {
@@ -102,12 +130,22 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
+  const toolbar = new NativeToolbar(run);
+  toolbar.update();
   context.subscriptions.push(
     hint,
-    vscode.window.onDidChangeActiveTextEditor(editor => hint.activeEditorChanged(editor)),
+    toolbar,
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('crossFileDiffArrows.experimentalNativeToolbar')) toolbar.update();
+    }),
+    vscode.window.tabGroups.onDidChangeTabs(() => toolbar.update()),
+    vscode.window.onDidChangeActiveTextEditor(editor => {
+      hint.activeEditorChanged(editor);
+      toolbar.update();
+    }),
     vscode.window.onDidChangeTextEditorSelection(event => hint.selectionChanged(event)),
     vscode.workspace.registerTextDocumentContentProvider(EMPTY_SCHEME, { provideTextDocumentContent: () => '' }),
-    vscode.commands.registerCommand('singleFileDiffArrows.previous', run(-1)),
-    vscode.commands.registerCommand('singleFileDiffArrows.next', run(1)),
+    vscode.commands.registerCommand('singleFileDiffArrows.previous', (origin?: vscode.Uri) => run(-1, origin)),
+    vscode.commands.registerCommand('singleFileDiffArrows.next', (origin?: vscode.Uri) => run(1, origin)),
   );
 }
