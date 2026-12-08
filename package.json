@@ -45,15 +45,26 @@
       "editor/title": [
         {
           "command": "singleFileDiffArrows.previous",
-          "when": "textCompareEditorActive",
+          "when": "textCompareEditorActive && !crossFileDiffArrows.nativeToolbarActive",
           "group": "navigation@9"
         },
         {
           "command": "singleFileDiffArrows.next",
-          "when": "textCompareEditorActive",
+          "when": "textCompareEditorActive && !crossFileDiffArrows.nativeToolbarActive",
           "group": "navigation@10"
         }
       ]
+    },
+    "configuration": {
+      "title": "Cross-File Diff Arrows",
+      "properties": {
+        "crossFileDiffArrows.experimentalNativeToolbar": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "markdownDescription": "Experimental: use the VS Code diff toolbar buttons and all shortcuts bound to their commands instead of adding a second pair. This relies on internal VS Code command behavior and may conflict with extensions that override the same commands."
+        }
+      }
     }
   },
   "scripts": {
@@ -70,7 +81,11 @@
     "LICENSE.txt",
     "media/icon.png",
     "media/navigation-demo.gif",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "node_modules/@vscode/diff/dist/index.js",
+    "node_modules/@vscode/diff/dist/wire.js",
+    "node_modules/@vscode/diff/LICENSE",
+    "node_modules/@vscode/diff/package.json"
   ],
   "keywords": [
     "diff",
@@ -84,5 +99,8 @@
     "@types/node": "22.19.0",
     "@types/vscode": "1.140.0",
     "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@vscode/diff": "0.0.2-7"
   }
 }

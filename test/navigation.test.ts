@@ -65,8 +65,11 @@ const documentFor = (uri: Uri, lines: string[]) => ({
 type Command = (origin: Uri) => Promise<void>;
 type ActiveEditorListener = (editor: Editor | undefined) => void;
 
-function fixture(t: { after(fn: () => void): void }) {
+function fixture(t: { after(fn: () => void): void }, experimental = false) {
   const commands = new Map<string, Command>();
+  const configurationListeners: Array<(event: { affectsConfiguration(): boolean }) => void> = [];
+  let nativeToolbarActive = false;
+  let nativeSetting = experimental;
   const hints: Hint[][] = [];
   const diffs = new Map<string, [Uri, Uri]>();
   const group: { viewColumn: number; activeTab?: { input: TabInputTextDiff } } = { viewColumn: 1 };
@@ -128,10 +131,10 @@ function fixture(t: { after(fn: () => void): void }) {
 
   const disposable = () => ({ dispose() {} });
   const vscode = {
-    Uri, Range, TabInputTextDiff,
+    Uri, Range, Selection: Range, TabInputTextDiff, TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
     ThemeColor: class ThemeColor {},
     window: {
-      tabGroups: { activeTabGroup: group },
+      tabGroups: { activeTabGroup: group, onDidChangeTabs: disposable },
       get activeTextEditor() { return activeEditor(); },
       visibleTextEditors: textEditors,
       createTextEditorDecorationType: disposable,
@@ -150,7 +153,13 @@ function fixture(t: { after(fn: () => void): void }) {
     },
     workspace: {
       get textDocuments() { return settings.hideOriginal ? visibleDocs.slice(1) : visibleDocs; },
-      getConfiguration: () => ({ get: (_key: string, value: boolean) => value }),
+      getConfiguration: () => ({
+        get: (key: string, value: boolean) => key === 'experimentalNativeToolbar' ? nativeSetting : value,
+      }),
+      onDidChangeConfiguration: (listener: (event: { affectsConfiguration(): boolean }) => void) => {
+        configurationListeners.push(listener);
+        return disposable();
+      },
       registerTextDocumentContentProvider: disposable,
       openTextDocument: async (uri: Uri) => {
         if (uri.fsPath === settings.binary) throw Error('binary');
@@ -158,10 +167,20 @@ function fixture(t: { after(fn: () => void): void }) {
       },
     },
     commands: {
-      registerCommand: (id: string, fn: Command) => { commands.set(id, fn); return disposable(); },
-      executeCommand: async (id: string, original?: Uri, modified?: Uri, _title?: string, options?: { selection: Range }) => {
+      registerCommand: (id: string, fn: Command) => {
+        assert.ok(!commands.has(id), 'unexpected duplicate command');
+        commands.set(id, fn);
+        return { dispose() { if (commands.get(id) === fn) commands.delete(id); } };
+      },
+      executeCommand: async (id: string, original?: Uri | string, modified?: Uri | boolean, _title?: string, options?: { selection: Range }) => {
+        if (id === 'setContext') {
+          if (original === 'crossFileDiffArrows.nativeToolbarActive') nativeToolbarActive = modified === true;
+          return;
+        }
+        const override = commands.get(id);
+        if (override) { await override(activeEditor().document.uri); return; }
         if (id === 'vscode.diff') {
-          assert.ok(original && modified && options);
+          assert.ok(original instanceof Uri && modified instanceof Uri && options);
           open(original, modified, options.selection.active.line);
           diffs.set(modified.fsPath, [original, modified]);
           initialSelections.push(options.selection.active.line);
@@ -208,6 +227,12 @@ function fixture(t: { after(fn: () => void): void }) {
 
   return {
     repo, settings, diffs, prExt, open, nativeMoves, initialSelections,
+    isNativeToolbarActive: () => nativeToolbarActive,
+    toggleNative: (enabled: boolean) => {
+      nativeSetting = enabled;
+      for (const listener of configurationListeners) listener({ affectsConfiguration: () => true });
+    },
+    clickNative: () => vscode.commands.executeCommand('workbench.action.compareEditor.nextChange'),
     current() { assert.ok(group.activeTab); return group.activeTab.input; },
     show(name: string, line: number, leftRef = '~', rightRef?: string) {
       const uri = file(name);
@@ -412,4 +437,42 @@ test('opens at the start, not the end, of the previous file’s final changed bl
   await f.prev();
   assert.deepEqual(f.initialSelections, [6]);
   assert.deepEqual(f.at(), ['/workspace/a.txt', 6]);
+});
+
+test('experimental native arrows navigate inside and across diffs without calling the original action', async t => {
+  const f = fixture(t, true);
+  f.show('a.txt', 2);
+  assert.equal(f.isNativeToolbarActive(), true);
+  await f.clickNative();
+  assert.deepEqual(f.at(), ['/workspace/a.txt', 8]);
+  await f.clickNative();
+  assert.match(f.lastHint(), /next file/);
+  assert.deepEqual(f.at(), ['/workspace/a.txt', 8]);
+  await f.clickNative();
+  assert.deepEqual(f.at(), ['/workspace/b.txt', 4]);
+  assert.deepEqual(f.nativeMoves, []);
+});
+
+test('experimental native arrows restore the stock action when switched off', async t => {
+  const f = fixture(t, true);
+  f.show('a.txt', 8);
+  assert.equal(f.isNativeToolbarActive(), true);
+  f.toggleNative(false);
+  assert.equal(f.isNativeToolbarActive(), false);
+  await f.clickNative();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(f.at(), ['/workspace/a.txt', 2]);
+  assert.deepEqual(f.nativeMoves, ['workbench.action.compareEditor.nextChange']);
+});
+
+test('experimental native arrows also traverse pull request diffs', async t => {
+  const f = fixture(t, true);
+  f.repo.diffBetween = async () => changed('a.txt', 'c.txt');
+  f.open(prUri('a.txt', true), prUri('a.txt', false), 8);
+  await f.clickNative();
+  assert.match(f.lastHint(), /next file/);
+  await f.clickNative();
+  assert.deepEqual(f.at(), ['/workspace/c.txt', 5]);
+  assert.equal(f.current().modified.scheme, 'pr');
+  assert.deepEqual(f.nativeMoves, []);
 });
