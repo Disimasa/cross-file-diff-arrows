@@ -2,7 +2,7 @@
   "name": "cross-file-diff-arrows",
   "displayName": "Cross-File Diff Arrows",
   "publisher": "disimasar",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Toolbar arrows to step through changes across files in Git diffs and GitHub pull requests.",
   "engines": {
     "vscode": "^1.143.0"
